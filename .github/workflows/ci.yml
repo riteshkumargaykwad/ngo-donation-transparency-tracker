@@ -1,0 +1,81 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend:
+    name: Go Backend (Vet, Test & Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check if Go backend source exists
+        id: check_go
+        run: |
+          if [ -f "cmd/api/main.go" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up Go
+        if: steps.check_go.outputs.exists == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache-dependency-path: backend/go.sum
+
+      - name: Run go vet
+        if: steps.check_go.outputs.exists == 'true'
+        run: go vet ./...
+
+      - name: Run unit tests
+        if: steps.check_go.outputs.exists == 'true'
+        run: go test -v -race ./...
+
+      - name: Build binary
+        if: steps.check_go.outputs.exists == 'true'
+        run: go build -o bin/ngo-tracker-api ./cmd/api
+
+  frontend:
+    name: React Frontend (Lint & Production Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check if Frontend package.json exists
+        id: check_fe
+        run: |
+          if [ -f "package.json" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up Node.js
+        if: steps.check_fe.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        if: steps.check_fe.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Build production SPA
+        if: steps.check_fe.outputs.exists == 'true'
+        run: npm run build
