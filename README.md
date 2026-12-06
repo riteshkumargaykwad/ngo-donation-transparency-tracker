@@ -1,67 +1,83 @@
-# NGO Donation Transparency Tracker
+# TrustLedger NGO — Donation Transparency Tracker
 
-A production-grade, 3-tier web platform ensuring end-to-end financial accountability for NGO fundraising through **milestone-gated fund releases**, **invoice-backed expense tracking**, **real-time transparency scoring**, and a **tamper-evident SHA-256 hash-chained audit ledger**.
-
----
-
-## Architecture Overview
-
-| Tier | Stack | Responsibilities |
-| :--- | :--- | :--- |
-| **Tier 1 — Presentation** | React 18+, Vite, Tailwind CSS, Chart.js | Donor Dashboard, NGO Admin Panel, Platform Admin Panel, Interactive Timelines & Analytics |
-| **Tier 2 — Application** | Go (1.22+), Gin REST API, GORM, JWT + RBAC, Swaggo | Auth, Campaign State Machine, Milestone-Gated Fund Engine, Transparency Score Calculator, Hash-Chained Audit Service |
-| **Tier 3 — Data & Storage** | PostgreSQL 15+ & Local / Cloudinary Storage | ACID relational transactions (`users`, `ngos`, `campaigns`, `campaign_tiers`, `milestones`, `expenses`, `donations`, `audit_log`, `notifications`, `fraud_reports`) + Invoice/Evidence storage |
+A full-stack, production-grade 3-tier web platform ensuring end-to-end financial accountability for NGO fundraising through **milestone-gated escrow releases**, **vendor GST invoice tracking**, **automated transparency scoring**, and a **tamper-evident SHA-256 hash-chained audit ledger**.
 
 ---
 
-## Monorepo Structure
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Tier 1 — Frontend SPA** | React 18, Vite 6, Tailwind CSS 3.4, Chart.js (`react-chartjs-2`), React Router v6, Axios, Lucide Icons |
+| **Tier 2 — Backend API** | Go 1.22+, Gin Web Framework, GORM, JWT (`golang-jwt/jwt/v5`), `bcrypt`, Rate Limiter, Swagger UI (`/docs`) |
+| **Tier 3 — Database & Storage** | PostgreSQL 15+ (`ngo_tracker_db` — 11 relational tables, JSONB evidence, ACID transactions) + Pluggable Local / Cloudinary Storage |
+| **External Integrations** | Pluggable Payment Gateway (`mock` local simulator / `razorpay` HMAC-SHA256) & Mailer (`log` / `smtp` TLS 587) |
+
+---
+
+## Repository Structure
 
 ```text
 ngo-donation-transparency-tracker/
-├── .github/workflows/ci.yml   # Automated CI for Go API & React SPA
-├── backend/                   # Go (Gin + GORM) Clean Architecture API
-│   ├── cmd/api/               # Application entrypoint (ngo-tracker-api)
+├── .github/workflows/ci.yml      # GitHub Actions CI (Go vet/test/build + React production build)
+├── .vscode/                      # VS Code recommended extensions & 1-click launch tasks
+├── backend/                      # Go (Gin + GORM) Clean Architecture REST API
+│   ├── cmd/api/main.go           # Main API server (:8080)
+│   ├── cmd/migrate/main.go       # Auto-DB creator, SQL migration runner & demo seeder
 │   ├── internal/
-│   │   ├── config/            # Environment & runtime configuration
-│   │   ├── database/          # PostgreSQL connection pool, migrations & seeders
-│   │   ├── domain/            # Domain models & interfaces
-│   │   ├── handlers/          # REST controllers & Swagger annotations
-│   │   ├── middleware/        # JWT Auth, RBAC, CORS, Request Logger, Rate Limit
-│   │   ├── pkg/               # Pluggable Payment, Storage, Mailer, Receipt & HashChain
-│   │   ├── repositories/      # GORM PostgreSQL repositories
-│   │   └── services/          # Business logic, fund release & transparency engine
-│   ├── migrations/            # Versioned SQL schema migrations
-│   └── .env.example           # Backend environment template
-├── frontend/                  # React + Tailwind CSS + Chart.js SPA
-│   └── .env.example           # Frontend environment template
-└── docs/                      # Architecture & API documentation
+│   │   ├── config/               # Environment loader & DSN builder
+│   │   ├── database/             # Connection pool, migrations & seed dataset
+│   │   ├── domain/               # GORM entities & JSONB types
+│   │   ├── handlers/             # Auth, Campaign, Donation, Admin & Swagger controllers
+│   │   ├── middleware/           # JWT Bearer Auth, RBAC, CORS, Logger, IP Rate Limiter
+│   │   ├── pkg/                  # HashChain (SHA-256), JWT, Storage, Payment, Mailer, Receipt
+│   │   └── services/             # Escrow release engine, Transparency score & Audit service
+│   └── migrations/               # Versioned SQL migrations (001_initial_schema.up/down.sql)
+├── frontend/                     # React 18 + Tailwind CSS + Chart.js SPA (:5173)
+│   └── src/
+│       ├── components/           # Navbar (with Notification Bell), Footer, StatusBadge, ProtectedRoute
+│       ├── context/              # AuthContext (JWT persistence & session sync)
+│       ├── pages/                # HomePage, CampaignDetail, Donor, NGO & Admin Dashboards
+│       └── services/             # Axios client, multipart upload & receipt helpers
+├── docs/                         # Architecture, Database Schema & Production Deployment guides
+└── scripts/                      # PowerShell launcher (start-dev.ps1) & live API verifier
 ```
 
 ---
 
-## Prerequisites Verified
+## Running the Full Application Locally
 
-- **Go**: 1.22+
-- **Node.js**: 20+ & npm 10+
-- **PostgreSQL**: 15+
-- **Git**: 2.40+
+### Option A — One Command PowerShell Launcher
+From `F:\Ngo Project`:
+```powershell
+.\scripts\start-dev.ps1
+```
+
+### Option B — Two Terminals in VS Code (`Ctrl + ~`)
+
+**Terminal 1 — Start Go Backend (`http://localhost:8080`):**
+```powershell
+cd backend
+go run ./cmd/api
+```
+
+**Terminal 2 — Start React Frontend (`http://localhost:5173`):**
+```powershell
+cd frontend
+npm run dev
+```
+
+Then open **http://localhost:5173** in your browser!
+- **Interactive Swagger API Docs**: http://localhost:8080/docs
+- **Live Health & SHA-256 Chain Status**: http://localhost:8080/api/v1/health
 
 ---
 
-## Quick Start (Local Development)
+## Demo Role Accounts (One-Click Sign In Available on `/login`)
 
-1. **Database Setup**: Create the `ngo_tracker_db` database in PostgreSQL.
-2. **Backend**:
-   ```powershell
-   cd backend
-   Copy-Item .env.example .env
-   # Update DB_PASSWORD in backend/.env
-   go run ./cmd/api
-   ```
-3. **Frontend**:
-   ```powershell
-   cd frontend
-   Copy-Item .env.example .env
-   npm install
-   npm run dev
-   ```
+| Role | Email | Password | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Donor** | `donor@ngotracker.org` | `Donor@123` | Donate via Escrow Gateway, view milestone timeline & print SHA-256 receipts |
+| **NGO Admin (Verified)** | `ashahealth@ngo.org` | `Ngo@1234` | Launch campaigns, upload milestone evidence & log vendor GST invoices |
+| **NGO Admin (Pending)** | `pawsrescue@ngo.org` | `Ngo@1234` | Upload registration certificates for Admin compliance verification |
+| **Platform Admin** | `admin@ngotracker.org` | `Admin@123` | Verify NGOs, approve campaigns, release escrow tranches & verify SHA-256 chain |
