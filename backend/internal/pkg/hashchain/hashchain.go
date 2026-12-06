@@ -11,6 +11,12 @@ import (
 // GenesisHash is the 64-zero anchor hash for the very first entry in audit_log.
 const GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
+// NormalizeTime truncates timestamps to millisecond precision in UTC so round-trips
+// through PostgreSQL TIMESTAMPTZ and GORM serialize identically across timezones.
+func NormalizeTime(ts time.Time) time.Time {
+	return ts.UTC().Truncate(time.Millisecond)
+}
+
 // ComputeEntryHash produces a deterministic SHA-256 hex digest chaining prevHash
 // with the canonical representation of an audit record.
 func ComputeEntryHash(
@@ -30,14 +36,12 @@ func ComputeEntryHash(
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
-	// json.Marshal sorts map keys lexicographically in Go, making it deterministic.
 	metaBytes, err := json.Marshal(metadata)
 	if err != nil {
 		metaBytes = []byte("{}")
 	}
 
-	// Truncate timestamp to microsecond precision (PostgreSQL TIMESTAMPTZ precision) in UTC
-	canonicalTime := ts.UTC().Truncate(time.Microsecond).Format("2006-01-02T15:04:05.000000Z")
+	canonicalTime := NormalizeTime(ts).Format("2006-01-02T15:04:05.000Z")
 
 	payload := fmt.Sprintf(
 		"%s|%s|%d|%s|%s|%s|%s",
