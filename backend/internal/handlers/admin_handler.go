@@ -176,3 +176,32 @@ func (h *AdminHandler) SystemReport(c *gin.Context) {
 	}
 	response.OK(c, "System compliance & financial report generated", rep)
 }
+
+func (h *AdminHandler) ListUsers(c *gin.Context) {
+	users, err := h.adminSvc.ListUsers(c.Query("role"))
+	if err != nil {
+		response.Fail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	response.OK(c, "Platform users directory fetched", users)
+}
+
+func (h *AdminHandler) UpdateUserAccess(c *gin.Context) {
+	adminID := middleware.CurrentUserID(c)
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	var in services.UserAccessActionInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	u, err := h.adminSvc.UpdateUserAccess(adminID, uint(id), in)
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.OK(c, "User security status updated", u)
+}

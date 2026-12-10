@@ -42,6 +42,12 @@ type Config struct {
 	SMTPUser   string
 	SMTPPass   string
 	SMTPFrom   string
+
+	SMSDriver        string
+	TwilioAccountSID string
+	TwilioAuthToken  string
+	TwilioFromNumber string
+	Fast2SMSAPIKey   string
 }
 
 // Load reads .env (if present) and populates Config with sensible defaults.
@@ -88,6 +94,11 @@ func Load() (*Config, error) {
 		SMTPUser:              getEnv("SMTP_USER", ""),
 		SMTPPass:              getEnv("SMTP_PASS", ""),
 		SMTPFrom:              getEnv("SMTP_FROM", "NGO Transparency Tracker <no-reply@ngotracker.org>"),
+		SMSDriver:             getEnv("SMS_DRIVER", "mock"),
+		TwilioAccountSID:      getEnv("TWILIO_ACCOUNT_SID", ""),
+		TwilioAuthToken:       getEnv("TWILIO_AUTH_TOKEN", ""),
+		TwilioFromNumber:      getEnv("TWILIO_FROM_NUMBER", ""),
+		Fast2SMSAPIKey:        getEnv("FAST2SMS_API_KEY", ""),
 	}
 
 	if cfg.DBPassword == "" || cfg.DBPassword == "PUT_YOUR_POSTGRES_PASSWORD_HERE" {

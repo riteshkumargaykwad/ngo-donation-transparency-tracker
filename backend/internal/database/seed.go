@@ -31,35 +31,56 @@ func SeedDemoData(db *gorm.DB) error {
 
 	return db.Transaction(func(tx *gorm.DB) error {
 		// 1. Users
+		pAdmin := "+919900001111"
+		pNgo1 := "+919820112233"
+		pNgo2 := "+919811009988"
+		pNgoPending := "+919845012345"
+		pDonor := "+919876543210"
+
 		admin := domain.User{
-			Name:         "Platform Compliance Admin",
-			Email:        "admin@ngotracker.org",
-			PasswordHash: string(adminPass),
-			Role:         domain.RoleAdmin,
+			Name:          "Platform Compliance Admin",
+			Email:         "admin@ngotracker.org",
+			Phone:         &pAdmin,
+			PhoneVerified: true,
+			EmailVerified: true,
+			PasswordHash:  string(adminPass),
+			Role:          domain.RoleAdmin,
 		}
 		ngoUser1 := domain.User{
-			Name:         "Aarav Mehta (Asha Health)",
-			Email:        "ashahealth@ngo.org",
-			PasswordHash: string(ngoPass),
-			Role:         domain.RoleNGO,
+			Name:          "Aarav Mehta (Asha Health)",
+			Email:         "ashahealth@ngo.org",
+			Phone:         &pNgo1,
+			PhoneVerified: true,
+			EmailVerified: true,
+			PasswordHash:  string(ngoPass),
+			Role:          domain.RoleNGO,
 		}
 		ngoUser2 := domain.User{
-			Name:         "Meera Nair (Vidya Rural)",
-			Email:        "vidyarural@ngo.org",
-			PasswordHash: string(ngoPass),
-			Role:         domain.RoleNGO,
+			Name:          "Meera Nair (Vidya Rural)",
+			Email:         "vidyarural@ngo.org",
+			Phone:         &pNgo2,
+			PhoneVerified: true,
+			EmailVerified: true,
+			PasswordHash:  string(ngoPass),
+			Role:          domain.RoleNGO,
 		}
 		ngoUserPending := domain.User{
-			Name:         "Kabir Sharma (Paws Rescue)",
-			Email:        "pawsrescue@ngo.org",
-			PasswordHash: string(ngoPass),
-			Role:         domain.RoleNGO,
+			Name:          "Kabir Sharma (Paws Rescue)",
+			Email:         "pawsrescue@ngo.org",
+			Phone:         &pNgoPending,
+			PhoneVerified: true,
+			EmailVerified: true,
+			PasswordHash:  string(ngoPass),
+			Role:          domain.RoleNGO,
 		}
 		donor1 := domain.User{
-			Name:         "Ritesh Kumar",
-			Email:        "donor@ngotracker.org",
-			PasswordHash: string(donorPass),
-			Role:         domain.RoleDonor,
+			Name:          "Ritesh Kumar",
+			Email:         "donor@ngotracker.org",
+			Phone:         &pDonor,
+			PhoneVerified: true,
+			EmailVerified: true,
+			PasswordHash:  string(donorPass),
+			Role:          domain.RoleDonor,
 		}
 
 		users := []*domain.User{&admin, &ngoUser1, &ngoUser2, &ngoUserPending, &donor1}

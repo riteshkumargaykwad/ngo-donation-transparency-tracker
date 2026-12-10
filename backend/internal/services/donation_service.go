@@ -192,13 +192,19 @@ func (s *DonationService) GetDonorDashboard(donorID uint) (map[string]any, error
 	}
 
 	var totalContributed float64
+	var recurringCount int
+	causeBreakdown := make(map[string]float64)
 	supportedCampaignMap := make(map[uint]domain.Campaign)
 	timeline := make([]map[string]any, 0)
 
 	for _, d := range donations {
 		totalContributed += d.Amount
+		if d.IsRecurring {
+			recurringCount++
+		}
 		if d.Campaign != nil {
 			supportedCampaignMap[d.CampaignID] = *d.Campaign
+			causeBreakdown[d.Campaign.Category] += d.Amount
 			timeline = append(timeline, map[string]any{
 				"event_type":     "donation",
 				"title":          fmt.Sprintf("Donated INR %.0f to %s", d.Amount, d.Campaign.Title),
@@ -213,7 +219,18 @@ func (s *DonationService) GetDonorDashboard(donorID uint) (map[string]any, error
 
 	var verifiedMilestonesCount int
 	var totalInvoicesCount int
+	var portfolioEscrow, portfolioReleased, portfolioUtilized float64
+	supportedCampaigns := make([]domain.Campaign, 0, len(supportedCampaignMap))
+
 	for _, c := range supportedCampaignMap {
+		supportedCampaigns = append(supportedCampaigns, c)
+		escrow := c.RaisedAmount - c.ReleasedAmount
+		if escrow > 0 {
+			portfolioEscrow += escrow
+		}
+		portfolioReleased += c.ReleasedAmount
+		portfolioUtilized += c.UtilizedAmount
+
 		for _, m := range c.Milestones {
 			totalInvoicesCount += len(m.Expenses)
 			if m.Status == domain.MilestoneVerified {
@@ -230,19 +247,45 @@ func (s *DonationService) GetDonorDashboard(donorID uint) (map[string]any, error
 					"campaign_id": c.CampaignID,
 				})
 			}
+			for _, exp := range m.Expenses {
+				timeline = append(timeline, map[string]any{
+					"event_type":  "invoice_logged",
+					"title":       fmt.Sprintf("GST Invoice Verified: %s (INR %.0f)", exp.ItemName, exp.Amount),
+					"subtitle":    fmt.Sprintf("Vendor: %s • %s", exp.VendorName, c.Title),
+					"timestamp":   exp.UploadedAt,
+					"campaign_id": c.CampaignID,
+					"invoice_url": exp.InvoiceURL,
+				})
+			}
+		}
+	}
+
+	utilizationPct := 0.0
+	if portfolioReleased > 0 {
+		utilizationPct = (portfolioUtilized / portfolioReleased) * 100
+		if utilizationPct > 100 {
+			utilizationPct = 100
 		}
 	}
 
 	return map[string]any{
 		"summary": map[string]any{
-			"total_contributed":     totalContributed,
-			"donation_count":        len(donations),
-			"campaigns_supported":   len(supportedCampaignMap),
-			"verified_milestones":   verifiedMilestonesCount,
-			"verified_invoices":     totalInvoicesCount,
+			"total_contributed":         totalContributed,
+			"donation_count":            len(donations),
+			"recurring_pledges":         recurringCount,
+			"campaigns_supported":       len(supportedCampaignMap),
+			"verified_milestones":       verifiedMilestonesCount,
+			"verified_invoices":         totalInvoicesCount,
+			"portfolio_escrow_held":     portfolioEscrow,
+			"portfolio_released":        portfolioReleased,
+			"portfolio_utilized":        portfolioUtilized,
+			"portfolio_utilization_pct": utilizationPct,
+			"estimated_80g_deduction":   totalContributed * 0.50,
 		},
-		"donations": donations,
-		"timeline":  timeline,
+		"cause_breakdown":     causeBreakdown,
+		"supported_campaigns": supportedCampaigns,
+		"donations":           donations,
+		"timeline":            timeline,
 	}, nil
 }
 

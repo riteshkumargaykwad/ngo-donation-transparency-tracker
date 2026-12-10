@@ -41,22 +41,42 @@ export function AuthProvider({ children }) {
     refreshProfile();
   }, [refreshProfile]);
 
-  const login = async (email, password) => {
-    const res = await api.post('/auth/login', { email, password });
-    const { access_token, user: loggedUser } = res.data.data;
-    localStorage.setItem('ngo_tracker_token', access_token);
+  const persistSession = (accessToken, loggedUser) => {
+    localStorage.setItem('ngo_tracker_token', accessToken);
     localStorage.setItem('ngo_tracker_user', JSON.stringify(loggedUser));
     setUser(loggedUser);
     return loggedUser;
   };
 
+  const login = async (email, password) => {
+    const res = await api.post('/auth/login', { email, password });
+    const { access_token, user: loggedUser } = res.data.data;
+    return persistSession(access_token, loggedUser);
+  };
+
+  const sendOTP = async (phone, purpose = 'login') => {
+    const res = await api.post('/auth/otp/send', { phone, purpose });
+    return res.data.data;
+  };
+
+  const loginWithOTP = async (phone, code) => {
+    const res = await api.post('/auth/otp/verify', { phone, code });
+    const { access_token, user: loggedUser } = res.data.data;
+    return persistSession(access_token, loggedUser);
+  };
+
+  const bindPhoneWithOTP = async (phone, code) => {
+    const res = await api.post('/auth/phone/bind', { phone, code });
+    const updated = res.data.data;
+    setUser(updated);
+    localStorage.setItem('ngo_tracker_user', JSON.stringify(updated));
+    return updated;
+  };
+
   const register = async (payload) => {
     const res = await api.post('/auth/register', payload);
     const { access_token, user: createdUser } = res.data.data;
-    localStorage.setItem('ngo_tracker_token', access_token);
-    localStorage.setItem('ngo_tracker_user', JSON.stringify(createdUser));
-    setUser(createdUser);
-    return createdUser;
+    return persistSession(access_token, createdUser);
   };
 
   const logout = () => {
@@ -71,6 +91,9 @@ export function AuthProvider({ children }) {
         user,
         loading,
         login,
+        sendOTP,
+        loginWithOTP,
+        bindPhoneWithOTP,
         register,
         logout,
         refreshProfile,

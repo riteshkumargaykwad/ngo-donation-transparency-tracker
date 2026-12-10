@@ -113,19 +113,42 @@ func (m *JSONMap) Scan(value interface{}) error {
 
 // User maps to the `users` table.
 type User struct {
-	UserID       uint      `gorm:"primaryKey;column:user_id" json:"user_id"`
-	Name         string    `gorm:"column:name;size:100;not null" json:"name"`
-	Email        string    `gorm:"column:email;size:150;uniqueIndex;not null" json:"email"`
-	PasswordHash string    `gorm:"column:password_hash;size:255;not null" json:"-"`
-	Role         string    `gorm:"column:role;size:20;not null" json:"role"`
-	IsActive     bool      `gorm:"column:is_active;default:true;not null" json:"is_active"`
-	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime" json:"created_at"`
-	UpdatedAt    time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
+	UserID              uint       `gorm:"primaryKey;column:user_id" json:"user_id"`
+	Name                string     `gorm:"column:name;size:100;not null" json:"name"`
+	Email               string     `gorm:"column:email;size:150;uniqueIndex;not null" json:"email"`
+	Phone               *string    `gorm:"column:phone;size:20" json:"phone,omitempty"`
+	PhoneVerified       bool       `gorm:"column:phone_verified;default:false;not null" json:"phone_verified"`
+	EmailVerified       bool       `gorm:"column:email_verified;default:false;not null" json:"email_verified"`
+	PasswordHash        string     `gorm:"column:password_hash;size:255;not null" json:"-"`
+	Role                string     `gorm:"column:role;size:20;not null" json:"role"`
+	IsActive            bool       `gorm:"column:is_active;default:true;not null" json:"is_active"`
+	FailedLoginAttempts int        `gorm:"column:failed_login_attempts;default:0;not null" json:"-"`
+	LockedUntil         *time.Time `gorm:"column:locked_until" json:"locked_until,omitempty"`
+	LastLoginAt         *time.Time `gorm:"column:last_login_at" json:"last_login_at,omitempty"`
+	LastLoginIP         string     `gorm:"column:last_login_ip;size:64;default:''" json:"last_login_ip,omitempty"`
+	CreatedAt           time.Time  `gorm:"column:created_at;autoCreateTime" json:"created_at"`
+	UpdatedAt           time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updated_at"`
 
 	NGO *NGO `gorm:"foreignKey:UserID;references:UserID" json:"ngo,omitempty"`
 }
 
 func (User) TableName() string { return "users" }
+
+// OTPCode maps to the `otp_codes` table for cryptographically hashed mobile OTP verification.
+type OTPCode struct {
+	OTPID       uint       `gorm:"primaryKey;column:otp_id" json:"otp_id"`
+	Phone       string     `gorm:"column:phone;size:20;index;not null" json:"phone"`
+	Purpose     string     `gorm:"column:purpose;size:30;not null" json:"purpose"`
+	CodeHash    string     `gorm:"column:code_hash;size:255;not null" json:"-"`
+	Attempts    int        `gorm:"column:attempts;default:0;not null" json:"attempts"`
+	MaxAttempts int        `gorm:"column:max_attempts;default:5;not null" json:"max_attempts"`
+	ExpiresAt   time.Time  `gorm:"column:expires_at;not null" json:"expires_at"`
+	ConsumedAt  *time.Time `gorm:"column:consumed_at" json:"consumed_at,omitempty"`
+	RequesterIP string     `gorm:"column:requester_ip;size:64;default:''" json:"requester_ip"`
+	CreatedAt   time.Time  `gorm:"column:created_at;autoCreateTime" json:"created_at"`
+}
+
+func (OTPCode) TableName() string { return "otp_codes" }
 
 // NGO maps to the `ngos` table.
 type NGO struct {

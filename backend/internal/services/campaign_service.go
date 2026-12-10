@@ -150,7 +150,7 @@ func (s *CampaignService) GetDetail(campaignID uint) (map[string]any, error) {
 
 func (s *CampaignService) GetNGODashboard(ngoUserID uint) (map[string]any, error) {
 	var ngo domain.NGO
-	if err := s.db.Where("user_id = ?", ngoUserID).First(&ngo).Error; err != nil {
+	if err := s.db.Preload("User").Where("user_id = ?", ngoUserID).First(&ngo).Error; err != nil {
 		return nil, errors.New("NGO profile not found")
 	}
 
@@ -158,7 +158,7 @@ func (s *CampaignService) GetNGODashboard(ngoUserID uint) (map[string]any, error
 	if err := s.db.
 		Preload("Tiers").
 		Preload("Milestones", func(db *gorm.DB) *gorm.DB { return db.Order("phase_order ASC") }).
-		Preload("Milestones.Expenses").
+		Preload("Milestones.Expenses", func(db *gorm.DB) *gorm.DB { return db.Order("uploaded_at DESC") }).
 		Where("ngo_id = ?", ngo.NGOID).
 		Order("created_at DESC").
 		Find(&campaigns).Error; err != nil {
@@ -166,33 +166,163 @@ func (s *CampaignService) GetNGODashboard(ngoUserID uint) (map[string]any, error
 	}
 
 	var totalRaised, totalReleased, totalUtilized float64
+	var verifiedMsCount, actionableMsCount int
+	hasEvidence := false
 	campaignIDs := make([]uint, 0, len(campaigns))
+	expenseLedger := make([]map[string]any, 0)
+
 	for _, c := range campaigns {
 		totalRaised += c.RaisedAmount
 		totalReleased += c.ReleasedAmount
 		totalUtilized += c.UtilizedAmount
+		if c.CompletionReportURL != "" {
+			hasEvidence = true
+		}
 		campaignIDs = append(campaignIDs, c.CampaignID)
+
+		for _, m := range c.Milestones {
+			if len(m.EvidenceFiles) > 0 {
+				hasEvidence = true
+			}
+			if m.Status == domain.MilestoneVerified {
+				verifiedMsCount++
+				actionableMsCount++
+			} else if m.Status == domain.MilestoneSubmitted || m.Status == domain.MilestoneRejected {
+				actionableMsCount++
+			}
+			for _, exp := range m.Expenses {
+				expenseLedger = append(expenseLedger, map[string]any{
+					"expense_id":     exp.ExpenseID,
+					"campaign_id":    c.CampaignID,
+					"campaign_title": c.Title,
+					"phase_order":    m.PhaseOrder,
+					"milestone_title": m.Title,
+					"item_name":      exp.ItemName,
+					"vendor_name":    exp.VendorName,
+					"amount":         exp.Amount,
+					"invoice_url":    exp.InvoiceURL,
+					"notes":          exp.Notes,
+					"uploaded_at":    exp.UploadedAt,
+				})
+			}
+		}
 	}
 
 	var totalDonors int64
+	recentDonations := make([]map[string]any, 0)
+	var confirmedFlags int64
+
 	if len(campaignIDs) > 0 {
 		s.db.Model(&domain.Donation{}).
 			Where("campaign_id IN ? AND payment_status = ?", campaignIDs, domain.PaymentCaptured).
 			Distinct("donor_id").
 			Count(&totalDonors)
+
+		s.db.Model(&domain.FraudReport{}).
+			Where("campaign_id IN ? AND status = ?", campaignIDs, "resolved").
+			Count(&confirmedFlags)
+
+		var rawDons []domain.Donation
+		s.db.Preload("Donor").Preload("Campaign").
+			Where("campaign_id IN ? AND payment_status = ?", campaignIDs, domain.PaymentCaptured).
+			Order("donated_at DESC").
+			Limit(40).
+			Find(&rawDons)
+
+		for _, d := range rawDons {
+			dName := "Supporter"
+			if d.IsAnonymous {
+				dName = "Anonymous Donor"
+			} else if d.Donor != nil {
+				dName = d.Donor.Name
+			}
+			cTitle := ""
+			if d.Campaign != nil {
+				cTitle = d.Campaign.Title
+			}
+			recentDonations = append(recentDonations, map[string]any{
+				"donation_id":     d.DonationID,
+				"campaign_id":     d.CampaignID,
+				"campaign_title":  cTitle,
+				"donor_name":      dName,
+				"amount":          d.Amount,
+				"transaction_ref": d.TransactionRef,
+				"is_recurring":    d.IsRecurring,
+				"donor_message":   d.DonorMessage,
+				"donated_at":      d.DonatedAt,
+			})
+		}
+	}
+
+	// Score Breakdown Itemization
+	basePts := 50.0
+	msPts := 0.0
+	invPts := 0.0
+	evPts := 0.0
+	penaltyPts := float64(confirmedFlags) * 15.0
+
+	if ngo.VerifiedStatus == domain.NGOStatusApproved {
+		basePts = 60.0
+		if actionableMsCount > 0 {
+			r := float64(verifiedMsCount) / float64(actionableMsCount)
+			if r > 1 {
+				r = 1
+			}
+			msPts = r * 20.0
+		} else {
+			msPts = 10.0
+		}
+		if totalReleased > 0 {
+			u := totalUtilized / totalReleased
+			if u > 1 {
+				u = 1
+			}
+			invPts = u * 15.0
+		} else {
+			invPts = 7.5
+		}
+		if hasEvidence {
+			evPts = 5.0
+		}
+	} else if ngo.VerifiedStatus == domain.NGOStatusRejected {
+		basePts = 20.0
+	}
+
+	utilPct := 0.0
+	if totalReleased > 0 {
+		utilPct = (totalUtilized / totalReleased) * 100
+		if utilPct > 100 {
+			utilPct = 100
+		}
+	}
+	unaccounted := totalReleased - totalUtilized
+	if unaccounted < 0 {
+		unaccounted = 0
 	}
 
 	return map[string]any{
-		"ngo":       ngo,
-		"campaigns": campaigns,
+		"ngo":              ngo,
+		"campaigns":        campaigns,
+		"expense_ledger":   expenseLedger,
+		"recent_donations": recentDonations,
+		"score_breakdown": map[string]any{
+			"base_kyc_points":            basePts,
+			"milestone_points":           msPts,
+			"invoice_utilization_points": invPts,
+			"evidence_bonus_points":      evPts,
+			"compliance_penalty_points":  penaltyPts,
+			"total_score":                ngo.TransparencyScore,
+		},
 		"analytics": map[string]any{
-			"total_campaigns":    len(campaigns),
-			"total_raised":       totalRaised,
-			"total_released":     totalReleased,
-			"held_in_escrow":     totalRaised - totalReleased,
-			"total_utilized":     totalUtilized,
-			"unique_donors":      totalDonors,
-			"transparency_score": ngo.TransparencyScore,
+			"total_campaigns":      len(campaigns),
+			"total_raised":         totalRaised,
+			"total_released":       totalReleased,
+			"held_in_escrow":       totalRaised - totalReleased,
+			"total_utilized":       totalUtilized,
+			"unaccounted_released": unaccounted,
+			"utilization_rate_pct": utilPct,
+			"unique_donors":        totalDonors,
+			"transparency_score":   ngo.TransparencyScore,
 		},
 	}, nil
 }

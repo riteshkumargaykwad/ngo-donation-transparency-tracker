@@ -19,6 +19,7 @@ import (
 	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/pkg/jwtutil"
 	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/pkg/mailer"
 	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/pkg/payment"
+	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/pkg/sms"
 	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/pkg/storage"
 	"github.com/riteshkumargaykwad/ngo-donation-transparency-tracker/backend/internal/services"
 )
@@ -42,7 +43,6 @@ func main() {
 		log.Fatalf("[api] Failed to connect to PostgreSQL: %v", err)
 	}
 
-	// Locate migrations directory whether invoked from repo root or backend/
 	migrationsDir := "./migrations"
 	if _, err := os.Stat(migrationsDir); os.IsNotExist(err) {
 		migrationsDir = filepath.Join("backend", "migrations")
@@ -56,13 +56,14 @@ func main() {
 	storageProvider := storage.NewProvider(cfg)
 	paymentGateway := payment.NewGateway(cfg)
 	mailSender := mailer.NewSender(cfg)
+	smsSender := sms.NewSender(cfg)
 
 	// Initialize business services
 	auditSvc := services.NewAuditService(db)
 	_ = auditSvc.SyncMillisecondHashesOnBoot()
 
 	notifSvc := services.NewNotificationService(db, mailSender)
-	authSvc := services.NewAuthService(db, jwtMgr, auditSvc, notifSvc)
+	authSvc := services.NewAuthService(db, cfg, jwtMgr, smsSender, auditSvc, notifSvc)
 	campSvc := services.NewCampaignService(db, auditSvc, notifSvc)
 	donSvc := services.NewDonationService(db, paymentGateway, auditSvc, notifSvc)
 	adminSvc := services.NewAdminService(db, auditSvc, notifSvc)
@@ -80,7 +81,6 @@ func main() {
 	r.Use(middleware.RequestLogger())
 	r.Use(middleware.CORS(cfg.FrontendURL))
 
-	// Static uploads & Interactive Swagger UI
 	uploadDir := cfg.LocalUploadDir
 	_ = os.MkdirAll(uploadDir, 0o755)
 	r.Static("/uploads", uploadDir)
@@ -96,10 +96,13 @@ func main() {
 		v1.GET("/campaigns", campHandler.ListPublic)
 		v1.GET("/campaigns/:id", campHandler.GetDetail)
 
-		// Auth (Rate-Limited)
+		// Auth & Mobile OTP (Rate-Limited)
 		authGroup := v1.Group("/auth")
-		authGroup.Use(middleware.SimpleIPRateLimiter(40, time.Minute))
+		authGroup.Use(middleware.SimpleIPRateLimiter(30, time.Minute))
 		{
+			authGroup.POST("/otp/send", authHandler.SendOTP)
+			authGroup.POST("/otp/verify", authHandler.VerifyOTPLogin)
+			authGroup.POST("/kyc-upload", commonHandler.UploadKYCDocPublic)
 			authGroup.POST("/register", authHandler.Register)
 			authGroup.POST("/login", authHandler.Login)
 		}
@@ -109,6 +112,7 @@ func main() {
 		authed.Use(middleware.AuthRequired(jwtMgr))
 		{
 			authed.GET("/auth/me", authHandler.Me)
+			authed.POST("/auth/phone/bind", authHandler.BindPhone)
 			authed.POST("/uploads", commonHandler.UploadFile)
 			authed.GET("/notifications", commonHandler.ListNotifications)
 			authed.PATCH("/notifications/:id/read", commonHandler.MarkNotificationRead)
@@ -141,6 +145,8 @@ func main() {
 			adminGroup.Use(middleware.RequireRoles(domain.RoleAdmin))
 			{
 				adminGroup.GET("/overview", adminHandler.Overview)
+				adminGroup.GET("/users", adminHandler.ListUsers)
+				adminGroup.PATCH("/users/:id/access", adminHandler.UpdateUserAccess)
 				adminGroup.GET("/ngos", adminHandler.ListNGOs)
 				adminGroup.PATCH("/ngos/:id/review", adminHandler.ReviewNGO)
 				adminGroup.GET("/campaigns", adminHandler.ListCampaigns)
@@ -169,7 +175,6 @@ func main() {
 		}
 	}()
 
-	// Graceful shutdown on SIGINT / SIGTERM
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit

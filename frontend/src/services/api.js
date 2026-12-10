@@ -33,6 +33,17 @@ export async function uploadFile(file, folder = 'misc') {
   return res.data.data.url;
 }
 
+export async function uploadPublicKYCDoc(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await axios.post(`${API_BASE_URL}/auth/kyc-upload`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return res.data.data.url;
+}
+
 export function getReceiptUrl(donationId, download = false) {
   const token = localStorage.getItem('ngo_tracker_token') || '';
   const dl = download ? '&download=1' : '';

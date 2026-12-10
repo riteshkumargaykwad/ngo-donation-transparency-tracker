@@ -47,6 +47,33 @@ func (h *CommonHandler) Health(c *gin.Context) {
 	})
 }
 
+func (h *CommonHandler) UploadKYCDocPublic(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, "missing 'file' in multipart form data")
+		return
+	}
+
+	f, err := fileHeader.Open()
+	if err != nil {
+		response.Fail(c, http.StatusInternalServerError, "unable to read uploaded file")
+		return
+	}
+	defer f.Close()
+
+	url, err := h.storage.Save(f, fileHeader, "ngo_docs")
+	if err != nil {
+		response.Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	response.Created(c, "NGO KYC verification document uploaded", gin.H{
+		"url":      url,
+		"filename": fileHeader.Filename,
+		"size":     fileHeader.Size,
+	})
+}
+
 func (h *CommonHandler) UploadFile(c *gin.Context) {
 	folder := c.DefaultPostForm("folder", "misc")
 	fileHeader, err := c.FormFile("file")

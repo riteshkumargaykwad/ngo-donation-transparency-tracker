@@ -7,11 +7,21 @@ try {
     $health = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/health" -Method Get
     $health | ConvertTo-Json -Depth 4
 
-    Write-Output "=== 2. Public Campaigns Count ==="
-    $camps = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/campaigns" -Method Get
-    Write-Output "Active/In-Progress Campaigns: $($camps.data.Count)"
+    Write-Output "=== 2. Mobile OTP Send & Passwordless OTP Login Test (+91 9876543210) ==="
+    $otpSend = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/otp/send" -Method Post -ContentType "application/json" -Body '{"phone":"9876543210","purpose":"login"}'
+    $otpCode = $otpSend.data.dev_otp_preview
+    Write-Output "OTP Dispatched to $($otpSend.data.masked_phone) | Dev Preview: $otpCode"
 
-    Write-Output "=== 3. Admin JWT Login & Overview Check ==="
+    $otpVerifyBody = @{ phone = "9876543210"; code = $otpCode } | ConvertTo-Json
+    $otpLogin = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/otp/verify" -Method Post -ContentType "application/json" -Body $otpVerifyBody
+    Write-Output "OTP Login Verified! Signed in as: $($otpLogin.data.user.name) (Role: $($otpLogin.data.user.role), PhoneVerified: $($otpLogin.data.user.phone_verified))"
+
+    Write-Output "=== 3. Upgraded Donor Dashboard Check ==="
+    $donorHeaders = @{ Authorization = "Bearer $($otpLogin.data.access_token)" }
+    $donorDash = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/donor/dashboard" -Method Get -Headers $donorHeaders
+    $donorDash.data.summary | ConvertTo-Json
+
+    Write-Output "=== 4. Admin JWT Login, Users Directory & SHA-256 Chain Check ==="
     $loginBody = '{"email":"admin@ngotracker.org","password":"Admin@123"}'
     $login = Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $loginBody
     $headers = @{ Authorization = "Bearer $($login.data.access_token)" }

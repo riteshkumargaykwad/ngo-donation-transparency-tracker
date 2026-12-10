@@ -32,8 +32,9 @@ func NewAdminService(db *gorm.DB, audit *AuditService, notif *NotificationServic
 }
 
 func (s *AdminService) GetOverview() (map[string]any, error) {
-	var totalUsers, pendingNGOs, approvedNGOs, pendingCampaigns, submittedMilestones, openFraud int64
+	var totalUsers, phoneVerifiedUsers, pendingNGOs, approvedNGOs, pendingCampaigns, submittedMilestones, openFraud int64
 	s.db.Model(&domain.User{}).Count(&totalUsers)
+	s.db.Model(&domain.User{}).Where("phone_verified = true").Count(&phoneVerifiedUsers)
 	s.db.Model(&domain.NGO{}).Where("verified_status = ?", domain.NGOStatusPending).Count(&pendingNGOs)
 	s.db.Model(&domain.NGO{}).Where("verified_status = ?", domain.NGOStatusApproved).Count(&approvedNGOs)
 	s.db.Model(&domain.Campaign{}).Where("status = ?", domain.CampaignPendingApproval).Count(&pendingCampaigns)
@@ -60,11 +61,20 @@ func (s *AdminService) GetOverview() (map[string]any, error) {
 		Group("category").
 		Scan(&categoryStats)
 
+	var leaderboard []domain.NGO
+	s.db.Preload("User").Order("transparency_score DESC").Limit(10).Find(&leaderboard)
+
 	chainHealth, _ := s.audit.VerifyChain()
+
+	utilRate := 0.0
+	if sums.TotalReleased > 0 {
+		utilRate = math.Min(100, (sums.TotalUtilized/sums.TotalReleased)*100)
+	}
 
 	return map[string]any{
 		"kpis": map[string]any{
 			"total_users":          totalUsers,
+			"phone_verified_users": phoneVerifiedUsers,
 			"pending_ngos":         pendingNGOs,
 			"approved_ngos":        approvedNGOs,
 			"pending_campaigns":    pendingCampaigns,
@@ -74,8 +84,10 @@ func (s *AdminService) GetOverview() (map[string]any, error) {
 			"total_released":       sums.TotalReleased,
 			"escrow_held":          sums.TotalRaised - sums.TotalReleased,
 			"total_utilized":       sums.TotalUtilized,
+			"utilization_rate_pct": utilRate,
 		},
 		"category_breakdown": categoryStats,
+		"ngo_leaderboard":    leaderboard,
 		"audit_chain_health": chainHealth,
 	}, nil
 }
@@ -393,4 +405,50 @@ func (s *AdminService) GenerateSystemReport() (map[string]any, error) {
 		"ngo_leaderboard":  ngos,
 		"recent_donations": recentDonations,
 	}, nil
+}
+
+type UserAccessActionInput struct {
+	Action string `json:"action" binding:"required,oneof=unlock suspend activate"`
+}
+
+func (s *AdminService) ListUsers(roleFilter string) ([]domain.User, error) {
+	q := s.db.Preload("NGO").Order("created_at DESC")
+	if roleFilter != "" && roleFilter != "all" {
+		q = q.Where("role = ?", roleFilter)
+	}
+	var users []domain.User
+	err := q.Find(&users).Error
+	return users, err
+}
+
+func (s *AdminService) UpdateUserAccess(adminID, targetUserID uint, in UserAccessActionInput) (*domain.User, error) {
+	var u domain.User
+	if err := s.db.Preload("NGO").First(&u, targetUserID).Error; err != nil {
+		return nil, errors.New("user not found")
+	}
+	if u.Role == domain.RoleAdmin && in.Action == "suspend" {
+		return nil, errors.New("cannot suspend a Platform Admin account")
+	}
+
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		switch in.Action {
+		case "unlock":
+			u.LockedUntil = nil
+			u.FailedLoginAttempts = 0
+		case "suspend":
+			u.IsActive = false
+		case "activate":
+			u.IsActive = true
+			u.LockedUntil = nil
+			u.FailedLoginAttempts = 0
+		}
+		if err := tx.Save(&u).Error; err != nil {
+			return err
+		}
+		return s.audit.Record(tx, "user", u.UserID, "admin_user_"+in.Action, &adminID, domain.JSONMap{
+			"target_email": u.Email,
+			"role":         u.Role,
+		})
+	})
+	return &u, err
 }
